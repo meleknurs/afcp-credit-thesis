@@ -4,14 +4,16 @@ Usage (from the repository root):
     python thesis_experiments/v2/aggregate.py            # writes thesis_experiments/results/v2/tables/*.csv and runs checks
     python thesis_experiments/v2/aggregate.py --show     # also prints every table
 
-Every table is defined once in TABLES as (name, primary attribute, target level, rows), where each row is a
-(label, glob pattern) pair; the pattern must match exactly one result file per seed. Nothing in this file is
+Every table is defined once in TABLES as (name, rows), where each row is (label, glob pattern, primary attribute,
+target level[, seeds]); the pattern must match exactly one result file per seed. Rows use the ten main seeds
+2023-2032 unless seeds == "all" (the 100-seed sample-size rows). Nothing in this file is
 typed by hand from a result file: the thesis tables are copies of the CSVs written here.
 
-Columns: n_seeds, overall coverage, coverage of the target group, coverage inside the bias target cell (if the
+Columns: n_seeds, overall coverage, coverage of the target group, coverage of the other level of a binary primary attribute (other), coverage inside the bias target cell (if the
 run has one), worst-group coverage and gap over the levels of the primary attribute (per seed, then averaged),
 average set size, AFCP selection rate of the primary attribute and of any other candidate; *_se = standard
-error over seeds. Coverage to 3 decimals, set size and rates to 2 in the thesis.
+error over seeds; d_marg = mean within-seed difference of target-group coverage against Marginal (same seed =
+same split and fitted model), with its SE over seeds and the number of seeds with a positive difference. Coverage to 3 decimals, set size and rates to 2 in the thesis.
 
 Checks (printed at the end; a failure is a warning, not an error):
   C1  exactly the expected number of seeds per row (no file matched twice, none missing)
@@ -62,7 +64,11 @@ TABLES = [
   ("table_6_7_siglevel", [(f"sl {sl} {lab}", tw(t, sl=sl), "sex_female", 1) for sl in ["0.05", "0.1", "0.2"]
     for lab, t in [("clean", ""), ("hidden 0.3", HID.format(e="0.3", s="traincal")), ("hidden 0.5", HID.format(e="0.5", s="traincal")), ("hidden 0.7", HID.format(e="0.7", s="traincal")), ("stigma 0.3", STG.format(e="0.3", s="traincal"))]]),
   ("table_6_7_samplesize", [(f"n={n} {lab}", f"taiwan/taiwan_nn_ntr{n}_ncal{n}_nte500_condFalse_td0.0_sl0.1_seed????{t}.txt", "sex_female", 1)
-    for n in [100, 250, 500, 1000, 2000, 4000, 6000, 8000] for lab, t in [("clean", ""), ("hidden 0.5", HID.format(e="0.5", s="traincal"))]] +
+    for n in [2000, 4000, 8000] for lab, t in [("clean", ""), ("hidden 0.5", HID.format(e="0.5", s="traincal"))]] +
+    [(f"n={n} {lab} (100 seeds)", f"taiwan/taiwan_nn_ntr{n}_ncal{n}_nte500_condFalse_td0.0_sl0.1_seed????{t}.txt", "sex_female", 1, "all")
+    for n in [100, 250, 500, 1000] for lab, t in [("clean", ""), ("hidden 0.5", HID.format(e="0.5", s="traincal"))]] +
+    [(f"n=6000 {lab} (100 seeds)", f"taiwan/taiwan_nn_ntr6000_ncal6000_nte500_condFalse_td0.0_sl0.1_seed????{t}.txt", "sex_female", 1, "all")
+    for lab, t in [("clean", ""), ("hidden 0.5", HID.format(e="0.5", s="traincal"))]] +
     [(f"ncal={n} {lab}", f"taiwan/taiwan_nn_ntr6000_ncal{n}_nte500_condFalse_td0.0_sl0.1_seed????{t}.txt", "sex_female", 1)
     for n in [1000, 2000, 4000] for lab, t in [("clean", ""), ("hidden 0.5", HID.format(e="0.5", s="traincal"))]]),
   ("table_6_8_a2", [("A2 clean", TW5.format(t="_afcpa2"), "sex_female", 1), ("A2 0.5 train only", TW5.format(t="_afcpa2" + INT.format(e="0.5", s="train")), "sex_female", 1),
@@ -86,10 +92,13 @@ TABLES = [
     ("SGC age<=33", "rq4_groupdef/sgc-age_le33_nn_ntr350_ncal350_nte300_condFalse_td0.0_sl0.1_seed????.txt", "age_le33", None)]),
 ]
 
-def aggregate(pattern, primary, target_level):
+MAIN_SEEDS = set(range(2023, 2033))   # the ten seeds of the main tables; the 100-seed files (2023-2122) are used only where stated
+
+def aggregate(pattern, primary, target_level, seeds="main"):
     files = sorted(glob.glob(os.path.join(RES, pattern)))
     if not files: return None, 0
     d = pd.concat([pd.read_csv(f).assign(file=os.path.basename(f)) for f in files])
+    if seeds == "main": d = d[d.seed.isin(MAIN_SEEDS)]
     dup = d.groupby(["seed", "method"]).file.nunique().max()
     out = []
     for m, g in d.groupby("method"):
@@ -101,6 +110,7 @@ def aggregate(pattern, primary, target_level):
             others = [c for c in selcols if c != "selected_" + primary]
             per.append(dict(overall=ov.Coverage, size=ov.Length,
                             target=pr[pr.attribute_level == target_level].Coverage.iloc[0] if target_level is not None else np.nan,
+                            other=pr[pr.attribute_level != target_level].Coverage.iloc[0] if target_level is not None and len(pr) == 2 else np.nan,
                             cell=cell[cell.attribute_level == 1].Coverage.iloc[0] if len(cell) else np.nan,
                             worst=pr.Coverage.min(), gap=pr.Coverage.max() - pr.Coverage.min(),
                             sel=ov.get("selected_" + primary, np.nan) if m.startswith("Adaptive") else np.nan,
@@ -110,14 +120,23 @@ def aggregate(pattern, primary, target_level):
         for c in p.columns: r[c] = p[c].mean(); r[c + "_se"] = p[c].std(ddof=1) / np.sqrt(len(p)) if len(p) > 1 else np.nan
         out.append(r)
     o = pd.DataFrame(out).set_index("method"); o = o.loc[[m for m in METHODS if m in o.index]]
+    # paired within-seed differences of target-group coverage against Marginal: d_s = c_{m,s} - c_{Marginal,s}
+    if target_level is not None and "Marginal" in o.index:
+        base = d[(d.method == "Marginal") & (d.attribute_name == primary) & (d.attribute_level == target_level)].set_index("seed").Coverage
+        for m in o.index:
+            cm = d[(d.method == m) & (d.attribute_name == primary) & (d.attribute_level == target_level)].set_index("seed").Coverage
+            diff = (cm - base.reindex(cm.index)).dropna()
+            o.loc[m, "d_marg"] = diff.mean(); o.loc[m, "d_marg_se"] = diff.std(ddof=1) / np.sqrt(len(diff)) if len(diff) > 1 else np.nan
+            o.loc[m, "d_marg_pos"] = int((diff > 0).sum()); o.loc[m, "d_marg_n"] = len(diff)
     return o, dup
 
 def main(show=False):
     os.makedirs(OUT, exist_ok=True); warnings = []
     for name, rows in TABLES:
         parts = []
-        for label, pattern, primary, lvl in rows:
-            o, dup = aggregate(pattern, primary, lvl)
+        for row in rows:
+            label, pattern, primary, lvl = row[:4]; seeds = row[4] if len(row) > 4 else "main"
+            o, dup = aggregate(pattern, primary, lvl, seeds)
             if o is None: warnings.append(f"[missing] {name}: {label} ({pattern})"); continue
             if dup > 1: warnings.append(f"[C1] {name}: {label}: a seed matched {dup} files")
             o.insert(0, "row", label); o.insert(1, "primary", primary); parts.append(o.reset_index())
