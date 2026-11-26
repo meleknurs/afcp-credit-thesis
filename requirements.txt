@@ -8,3 +8,4 @@ matplotlib
 torchmetrics
 statsmodels
 ucimlrepo
+python-docx

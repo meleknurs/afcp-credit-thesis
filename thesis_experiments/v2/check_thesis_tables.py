@@ -22,13 +22,12 @@ from docx import Document
 MAP = {
     "6.1": ["table_6_1_baseline"],
     "6.2": ["table_6_2_hidden_dose", "table_6_1_baseline"],
-    "6.3": ["table_6_4_scope"],
-    "6.4": ["table_6_6_regime", "table_6_2_hidden_dose"],
-    "6.5": ["table_6_5_intersection"],
-    "A.1": ["table_6_2_hidden_dose"], "A.2": ["table_6_3_stigma_dose"], "A.3": ["table_6_4_scope"],
-    "A.4": ["table_6_5_intersection"], "A.5": ["table_6_6_regime"], "A.6": ["table_6_7_siglevel"],
-    "A.7": ["table_6_7_samplesize"], "A.8": ["table_6_9_classifier"], "A.9": ["table_6_10_score"],
-    "A.10": ["table_6_8_a2"], "A.11": ["table_6_11_groupdef"],
+    "6.3": ["table_6_2_hidden_dose", "table_6_4_scope", "table_6_6_regime", "table_6_10_score"],
+    "6.4": ["table_6_4_scope"],
+    "A.1": ["table_6_1_baseline"], "A.2": ["table_6_2_hidden_dose"], "A.3": ["table_6_3_stigma_dose"], "A.4": ["table_6_4_scope"],
+    "A.5": ["table_6_5_intersection"], "A.6": ["table_6_6_regime"], "A.7": ["table_6_7_siglevel"],
+    "A.8": ["table_6_7_samplesize"], "A.9": ["table_6_9_classifier"], "A.10": ["table_6_10_score"],
+    "A.11": ["table_6_8_a2"], "A.12": ["table_6_11_groupdef"],
 }
 
 
